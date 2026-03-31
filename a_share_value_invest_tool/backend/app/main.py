@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from app.services.data_provider import DataProvider
 
-app = FastAPI(title="A Share Value Invest Tool API", version="0.1.0")
+app = FastAPI(title="A Share Value Invest Tool API", version="0.2.0")
 provider = DataProvider()
 
 app.add_middleware(
@@ -30,6 +30,16 @@ def api_search(q: str = Query(default="", description="股票代码或名称关�
 @app.get("/api/company/{code}")
 def api_company(code: str):
     return provider.company(code)
+
+
+@app.get("/api/company/{code}/peers")
+def api_company_peers(code: str, limit: int = Query(default=12, ge=1, le=50)):
+    return provider.peers(code, limit=limit)
+
+
+@app.get("/api/company/{code}/trend")
+def api_company_trend(code: str, limit: int = Query(default=8, ge=3, le=20)):
+    return provider.trend(code, limit=limit)
 
 
 @app.get("/api/compare")

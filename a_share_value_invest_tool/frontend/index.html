@@ -6,14 +6,15 @@
     <title>A股价投分析工具</title>
     <style>
       body { font-family: Arial, sans-serif; margin: 20px; background:#fafafa; }
-      input, button { padding: 8px; margin-right: 8px; }
+      input, button { padding: 8px; margin-right: 8px; margin-top: 4px; }
       table { border-collapse: collapse; width: 100%; margin-top: 12px; background:#fff; }
       th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 14px; }
-      th { background: #f5f5f5; position: sticky; top: 0; }
+      th { background: #f5f5f5; position: sticky; top: 0; cursor: pointer; }
       .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-top: 12px; background:#fff; }
       ul { padding-left: 20px; }
       pre { white-space: pre-wrap; word-break: break-word; }
       .summary div { margin: 6px 0; }
+      .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     </style>
   </head>
   <body>
@@ -21,7 +22,7 @@
 
     <div class="card">
       <h3>股票输入 / 搜索</h3>
-      <input id="searchInput" placeholder="输入代码或名称，如 贵州茅台 / 600519" />
+      <input id="searchInput" placeholder="输入代码、名称或行业，如 贵州茅台 / 600519 / 白酒" style="width:360px" />
       <button onclick="searchStock()">搜索</button>
       <ul id="searchResult"></ul>
     </div>
@@ -30,6 +31,8 @@
       <h3>单公司核心指标</h3>
       <input id="companyCode" placeholder="如 600519.SH" />
       <button onclick="loadCompany()">查询公司</button>
+      <button onclick="loadPeers()">加载同类公司</button>
+      <button onclick="loadTrend()">加载历史趋势</button>
       <div id="companySummary" class="summary"></div>
       <details>
         <summary>原始返回</summary>
@@ -37,18 +40,49 @@
       </details>
     </div>
 
-    <div class="card">
-      <h3>多公司横向对比</h3>
-      <input id="compareCodes" style="width:420px" placeholder="如 600519.SH,000858.SZ,601318.SH" />
-      <button onclick="compareCompanies()">对比</button>
-      <table id="compareTable">
-        <thead>
-          <tr>
-            <th>代码</th><th>名称</th><th>行业</th><th>最新价</th><th>PE</th><th>PB</th><th>PS</th><th>营收</th><th>净利润</th><th>ROE</th><th>毛利率</th><th>资产负债率</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
+    <div class="grid">
+      <div class="card">
+        <h3 id="peerMeta">多公司横向对比</h3>
+        <input id="compareCodes" style="width:420px" placeholder="如 600519.SH,000858.SZ,601318.SH" />
+        <button onclick="compareCompanies()">手动对比</button>
+        <table id="compareTable">
+          <thead>
+            <tr>
+              <th onclick="sortCompareBy('code')">代码</th>
+              <th onclick="sortCompareBy('name')">名称</th>
+              <th onclick="sortCompareBy('industry')">行业</th>
+              <th onclick="sortCompareBy('price')">最新价</th>
+              <th onclick="sortCompareBy('pe')">PE</th>
+              <th onclick="sortCompareBy('pb')">PB</th>
+              <th onclick="sortCompareBy('ps')">PS</th>
+              <th onclick="sortCompareBy('revenue')">营收</th>
+              <th onclick="sortCompareBy('net_profit')">净利润</th>
+              <th onclick="sortCompareBy('roe')">ROE</th>
+              <th onclick="sortCompareBy('gross_margin')">毛利率</th>
+              <th onclick="sortCompareBy('debt_ratio')">资产负债率</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>历史趋势（最近 8 个报告期）</h3>
+        <table id="trendTable">
+          <thead>
+            <tr>
+              <th>报告期</th>
+              <th>营收</th>
+              <th>净利润</th>
+              <th>ROE</th>
+              <th>毛利率</th>
+              <th>资产负债率</th>
+              <th>每股经营现金流</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
 
     <script src="./app.js"></script>

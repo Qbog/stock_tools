@@ -5,8 +5,6 @@ from datetime import date, timedelta
 from functools import lru_cache
 from typing import Any
 
-import pandas as pd
-
 try:
     import akshare as ak
 except Exception:  # pragma: no cover
@@ -58,9 +56,7 @@ def _bs_code(code: str) -> str:
 
 
 def _to_float(value: Any) -> float | None:
-    if value is None:
-        return None
-    if value is False:
+    if value is None or value is False:
         return None
     if isinstance(value, (int, float)):
         return float(value)
@@ -68,7 +64,9 @@ def _to_float(value: Any) -> float | None:
     if not text or text.lower() in {"none", "nan", "false", "null", "--"}:
         return None
     mult = 1.0
+    is_percent = False
     if text.endswith("%"):
+        is_percent = True
         text = text[:-1]
     if text.endswith("万亿"):
         mult = 1e12
@@ -83,56 +81,55 @@ def _to_float(value: Any) -> float | None:
         text = text[:-1]
     text = text.replace(",", "")
     try:
-        return float(text) * mult
+        num = float(text) * mult
+        return num if not is_percent else float(text)
     except Exception:
         return None
 
 
 @lru_cache(maxsize=1)
-def _stock_name_index() -> list[dict[str, Any]]:
+def _industry_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-
-    if bs is not None:
+    if bs is None:
+        return rows
+    try:
+        lg = bs.login()
+        if lg.error_code != "0":
+            return rows
+        rs = bs.query_stock_industry()
+        while rs.error_code == "0" and rs.next():
+            code, name, industry, source = rs.get_row_data()[1:5]
+            if not _STOCK_CODE_RE.match(code):
+                continue
+            rows.append(
+                {
+                    "code": _code6(code),
+                    "ts_code": _ts_code(code),
+                    "name": name,
+                    "industry": industry,
+                    "source": source,
+                    "market": code.split(".", 1)[0].upper(),
+                }
+            )
+    except Exception:
+        rows = []
+    finally:
         try:
-            lg = bs.login()
-            if lg.error_code == "0":
-                today = date.today()
-                for delta in range(0, 15):
-                    day = (today - timedelta(days=delta)).strftime("%Y-%m-%d")
-                    rs = bs.query_all_stock(day=day)
-                    data: list[list[str]] = []
-                    while rs.error_code == "0" and rs.next():
-                        data.append(rs.get_row_data())
-                    if len(data) < 1000:
-                        continue
-                    for code, trade_status, name in data:
-                        if trade_status != "1":
-                            continue
-                        if not _STOCK_CODE_RE.match(code):
-                            continue
-                        c6 = _code6(code)
-                        rows.append(
-                            {
-                                "code": c6,
-                                "ts_code": _ts_code(c6),
-                                "name": name,
-                                "market": code.split(".", 1)[0].upper(),
-                            }
-                        )
-                    if rows:
-                        break
+            bs.logout()
         except Exception:
             pass
-        finally:
-            try:
-                bs.logout()
-            except Exception:
-                pass
-
     dedup: dict[str, dict[str, Any]] = {}
     for row in rows:
         dedup[row["code"]] = row
     return sorted(dedup.values(), key=lambda x: x["code"])
+
+
+@lru_cache(maxsize=1)
+def _stock_name_index() -> list[dict[str, Any]]:
+    rows = _industry_rows()
+    if rows:
+        return rows
+    return []
 
 
 class DataProvider:
@@ -144,7 +141,10 @@ class DataProvider:
         out = [
             item
             for item in items
-            if kw in item["code"].lower() or kw in item["ts_code"].lower() or kw in str(item["name"] or "").lower()
+            if kw in item["code"].lower()
+            or kw in item["ts_code"].lower()
+            or kw in str(item.get("name") or "").lower()
+            or kw in str(item.get("industry") or "").lower()
         ]
         return out[:20]
 
@@ -159,17 +159,19 @@ class DataProvider:
         except Exception:
             return {}
 
-    def _ak_financial_latest(self, code6: str) -> dict[str, Any]:
+    def _ak_financial_df(self, code6: str):
         if ak is None:
-            return {}
+            return None
         try:
-            df = ak.stock_financial_abstract_ths(symbol=code6, indicator="按报告期")
-            if df is None or df.empty:
-                return {}
-            row = df.iloc[-1].to_dict()
-            return row
+            return ak.stock_financial_abstract_ths(symbol=code6, indicator="按报告期")
         except Exception:
+            return None
+
+    def _ak_financial_latest(self, code6: str) -> dict[str, Any]:
+        df = self._ak_financial_df(code6)
+        if df is None or df.empty:
             return {}
+        return df.iloc[-1].to_dict()
 
     def _ak_latest_price(self, code6: str) -> tuple[float | None, str | None]:
         if ak is None:
@@ -236,6 +238,8 @@ class DataProvider:
         current_ratio = _to_float(fin.get("流动比率"))
         quick_ratio = _to_float(fin.get("速动比率"))
 
+        if total_mv is None and latest_price and total_shares:
+            total_mv = latest_price * total_shares
         pe = latest_price / eps if latest_price and eps and eps > 0 else None
         pb = latest_price / bvps if latest_price and bvps and bvps > 0 else None
         ps = total_mv / revenue if total_mv and revenue and revenue > 0 else None
@@ -287,3 +291,48 @@ class DataProvider:
                 }
             )
         return result
+
+    def peers(self, code: str, limit: int = 12) -> dict[str, Any]:
+        c6 = _code6(code)
+        info_row = next((x for x in _stock_name_index() if x["code"] == c6), None)
+        industry = (info_row or {}).get("industry")
+        if not industry:
+            company = self.company(code)
+            industry = company.get("info", {}).get("industry")
+        if not industry:
+            return {"industry": None, "items": []}
+        peer_codes = [x["ts_code"] for x in _stock_name_index() if x.get("industry") == industry]
+        peer_codes = [x for x in peer_codes if x]
+        target = _ts_code(c6)
+        ordered = [target] + [x for x in peer_codes if x != target]
+        return {"industry": industry, "items": self.compare(ordered[:limit])}
+
+    def trend(self, code: str, limit: int = 8) -> dict[str, Any]:
+        c6 = _code6(code)
+        df = self._ak_financial_df(c6)
+        if df is None or df.empty:
+            return {"items": []}
+        cols = [
+            "报告期",
+            "营业总收入",
+            "净利润",
+            "净资产收益率",
+            "销售毛利率",
+            "资产负债率",
+            "每股经营现金流",
+        ]
+        out: list[dict[str, Any]] = []
+        for _, row in df.tail(limit).iterrows():
+            item = {"report_date": row.get("报告期")}
+            mapping = {
+                "营业总收入": "revenue",
+                "净利润": "net_profit",
+                "净资产收益率": "roe",
+                "销售毛利率": "gross_margin",
+                "资产负债率": "debt_ratio",
+                "每股经营现金流": "operating_cf_per_share",
+            }
+            for src, dst in mapping.items():
+                item[dst] = _to_float(row.get(src))
+            out.append(item)
+        return {"items": out}
