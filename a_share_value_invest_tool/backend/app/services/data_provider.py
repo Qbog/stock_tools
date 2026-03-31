@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import copy
+import csv
+import io
 import re
 from datetime import date, timedelta
 from functools import lru_cache
+from statistics import median
 from typing import Any
 
 try:
@@ -87,6 +91,52 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
+def _median_of(items: list[dict[str, Any]], key: str) -> float | None:
+    vals = [float(x[key]) for x in items if x.get(key) is not None]
+    return median(vals) if vals else None
+
+
+def _rank(items: list[dict[str, Any]], key: str, target_code: str, *, reverse: bool) -> int | None:
+    rows = [x for x in items if x.get(key) is not None]
+    if not rows:
+        return None
+    rows = sorted(rows, key=lambda x: float(x[key]), reverse=reverse)
+    for idx, row in enumerate(rows, 1):
+        if row.get("code") == target_code:
+            return idx
+    return None
+
+
+def _valuation_band(pe: float | None, pb: float | None, ps: float | None) -> str:
+    if pe is not None and pe > 0 and pe <= 15:
+        return "低估值"
+    if pb is not None and pb <= 1.5:
+        return "低PB"
+    if pe is not None and pe >= 35:
+        return "高估值"
+    if ps is not None and ps >= 8:
+        return "高PS"
+    return "估值中性"
+
+
+def _quality_band(roe: float | None, gross_margin: float | None, debt_ratio: float | None) -> str:
+    if roe is not None and roe >= 20 and (debt_ratio is None or debt_ratio <= 40):
+        return "高质量"
+    if debt_ratio is not None and debt_ratio >= 75:
+        return "高杠杆"
+    if gross_margin is not None and gross_margin >= 60:
+        return "高毛利"
+    return "质量中性"
+
+
+def _growth_band(revenue_yoy: float | None, profit_yoy: float | None) -> str:
+    if revenue_yoy is not None and profit_yoy is not None and revenue_yoy >= 15 and profit_yoy >= 15:
+        return "高增长"
+    if revenue_yoy is not None and profit_yoy is not None and revenue_yoy < 0 and profit_yoy < 0:
+        return "负增长"
+    return "增长中性"
+
+
 @lru_cache(maxsize=1)
 def _industry_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
@@ -126,13 +176,13 @@ def _industry_rows() -> list[dict[str, Any]]:
 
 @lru_cache(maxsize=1)
 def _stock_name_index() -> list[dict[str, Any]]:
-    rows = _industry_rows()
-    if rows:
-        return rows
-    return []
+    return _industry_rows() or []
 
 
 class DataProvider:
+    def __init__(self) -> None:
+        self._company_cache: dict[str, dict[str, Any]] = {}
+
     def search(self, keyword: str) -> list[dict[str, Any]]:
         kw = str(keyword or "").strip().lower()
         items = _stock_name_index()
@@ -212,7 +262,7 @@ class DataProvider:
             except Exception:
                 pass
 
-    def company(self, code: str) -> dict[str, Any]:
+    def _build_company(self, code: str) -> dict[str, Any]:
         c6 = _code6(code)
         tscode = _ts_code(c6)
         info_row = next((x for x in _stock_name_index() if x["code"] == c6), None)
@@ -237,6 +287,7 @@ class DataProvider:
         profit_yoy = _to_float(fin.get("净利润同比增长率"))
         current_ratio = _to_float(fin.get("流动比率"))
         quick_ratio = _to_float(fin.get("速动比率"))
+        dividend_yield = _to_float(ind.get("股息率"))
 
         if total_mv is None and latest_price and total_shares:
             total_mv = latest_price * total_shares
@@ -244,6 +295,12 @@ class DataProvider:
         pb = latest_price / bvps if latest_price and bvps and bvps > 0 else None
         ps = total_mv / revenue if total_mv and revenue and revenue > 0 else None
         ocf_total = (ocf_per_share * total_shares) if ocf_per_share and total_shares else None
+
+        labels = {
+            "valuation": _valuation_band(pe, pb, ps),
+            "quality": _quality_band(roe, gross_margin, debt_ratio),
+            "growth": _growth_band(revenue_yoy, profit_yoy),
+        }
 
         return {
             "code": tscode,
@@ -263,6 +320,7 @@ class DataProvider:
                 "pe": pe,
                 "pb": pb,
                 "ps": ps,
+                "dividend_yield": dividend_yield,
                 "revenue": revenue,
                 "revenue_yoy": revenue_yoy,
                 "net_profit": net_profit,
@@ -276,7 +334,14 @@ class DataProvider:
                 "quick_ratio": quick_ratio,
                 "report_date": fin.get("报告期"),
             },
+            "labels": labels,
         }
+
+    def company(self, code: str) -> dict[str, Any]:
+        tscode = _ts_code(code)
+        if tscode not in self._company_cache:
+            self._company_cache[tscode] = self._build_company(code)
+        return copy.deepcopy(self._company_cache[tscode])
 
     def compare(self, codes: list[str]) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
@@ -288,6 +353,7 @@ class DataProvider:
                     "name": item.get("info", {}).get("name"),
                     "industry": item.get("info", {}).get("industry"),
                     **item.get("metrics", {}),
+                    **{f'label_{k}': v for k, v in item.get('labels', {}).items()},
                 }
             )
         return result
@@ -312,27 +378,62 @@ class DataProvider:
         df = self._ak_financial_df(c6)
         if df is None or df.empty:
             return {"items": []}
-        cols = [
-            "报告期",
-            "营业总收入",
-            "净利润",
-            "净资产收益率",
-            "销售毛利率",
-            "资产负债率",
-            "每股经营现金流",
-        ]
         out: list[dict[str, Any]] = []
+        mapping = {
+            "营业总收入": "revenue",
+            "净利润": "net_profit",
+            "净资产收益率": "roe",
+            "销售毛利率": "gross_margin",
+            "资产负债率": "debt_ratio",
+            "每股经营现金流": "operating_cf_per_share",
+        }
         for _, row in df.tail(limit).iterrows():
             item = {"report_date": row.get("报告期")}
-            mapping = {
-                "营业总收入": "revenue",
-                "净利润": "net_profit",
-                "净资产收益率": "roe",
-                "销售毛利率": "gross_margin",
-                "资产负债率": "debt_ratio",
-                "每股经营现金流": "operating_cf_per_share",
-            }
             for src, dst in mapping.items():
                 item[dst] = _to_float(row.get(src))
             out.append(item)
         return {"items": out}
+
+    def industry_overview(self, code: str, limit: int = 20) -> dict[str, Any]:
+        peer_payload = self.peers(code, limit=limit)
+        items = peer_payload.get("items", [])
+        target = _ts_code(code)
+        if not items:
+            return {"industry": None, "count": 0, "stats": {}, "ranks": {}}
+        stats = {
+            "median_pe": _median_of(items, "pe"),
+            "median_pb": _median_of(items, "pb"),
+            "median_ps": _median_of(items, "ps"),
+            "median_roe": _median_of(items, "roe"),
+            "median_gross_margin": _median_of(items, "gross_margin"),
+            "median_debt_ratio": _median_of(items, "debt_ratio"),
+        }
+        ranks = {
+            "pe_low_rank": _rank(items, "pe", target, reverse=False),
+            "pb_low_rank": _rank(items, "pb", target, reverse=False),
+            "roe_high_rank": _rank(items, "roe", target, reverse=True),
+            "gross_margin_high_rank": _rank(items, "gross_margin", target, reverse=True),
+            "debt_ratio_low_rank": _rank(items, "debt_ratio", target, reverse=False),
+            "revenue_high_rank": _rank(items, "revenue", target, reverse=True),
+            "profit_high_rank": _rank(items, "net_profit", target, reverse=True),
+        }
+        return {
+            "industry": peer_payload.get("industry"),
+            "count": len(items),
+            "stats": stats,
+            "ranks": ranks,
+            "items": items,
+        }
+
+    def export_compare_csv(self, codes: list[str]) -> str:
+        items = self.compare(codes)
+        fields = [
+            "code", "name", "industry", "price", "pe", "pb", "ps", "dividend_yield",
+            "revenue", "net_profit", "roe", "gross_margin", "debt_ratio", "label_valuation", "label_quality", "label_growth"
+        ]
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=fields)
+        writer.writeheader()
+        for item in items:
+            writer.writerow({k: item.get(k) for k in fields})
+        return buf.getvalue()

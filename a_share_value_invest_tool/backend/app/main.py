@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.services.data_provider import DataProvider
 
-app = FastAPI(title="A Share Value Invest Tool API", version="0.2.0")
+app = FastAPI(title="A Share Value Invest Tool API", version="0.3.0")
 provider = DataProvider()
 
 app.add_middleware(
@@ -42,6 +42,11 @@ def api_company_trend(code: str, limit: int = Query(default=8, ge=3, le=20)):
     return provider.trend(code, limit=limit)
 
 
+@app.get("/api/company/{code}/industry-overview")
+def api_company_industry_overview(code: str, limit: int = Query(default=20, ge=5, le=50)):
+    return provider.industry_overview(code, limit=limit)
+
+
 @app.get("/api/compare")
 def api_compare(codes: str = Query(..., description="逗号分隔，如 600519.SH,000858.SZ")):
     parsed = [c.strip() for c in codes.split(",") if c.strip()]
@@ -52,6 +57,13 @@ def api_compare(codes: str = Query(..., description="逗号分隔，如 600519.S
 def api_compare_post(payload: CompareRequest):
     parsed = [c.strip() for c in payload.codes if c and c.strip()]
     return {"items": provider.compare(parsed)}
+
+
+@app.get("/api/compare/export")
+def api_compare_export(codes: str = Query(..., description="逗号分隔，如 600519.SH,000858.SZ")):
+    parsed = [c.strip() for c in codes.split(",") if c.strip()]
+    csv_text = provider.export_compare_csv(parsed)
+    return Response(content=csv_text, media_type="text/csv; charset=utf-8")
 
 
 @app.get("/api/health")

@@ -15,6 +15,12 @@
       pre { white-space: pre-wrap; word-break: break-word; }
       .summary div { margin: 6px 0; }
       .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .pill { display:inline-block; padding:4px 8px; border-radius:999px; background:#eef3ff; margin-right:6px; margin-top:6px; font-size:12px; }
+      .toolbar { margin-top:8px; }
+      .mini-grid { display:grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+      .chartbox { border:1px solid #eee; border-radius:8px; padding:8px; background:#fff; }
+      .watchlist button { margin: 4px 6px 0 0; }
+      .muted { color:#666; font-size:13px; }
     </style>
   </head>
   <body>
@@ -33,18 +39,30 @@
       <button onclick="loadCompany()">查询公司</button>
       <button onclick="loadPeers()">加载同类公司</button>
       <button onclick="loadTrend()">加载历史趋势</button>
+      <button onclick="loadIndustryOverview()">行业概览</button>
+      <button onclick="addToWatchlist()">加入观察池</button>
       <div id="companySummary" class="summary"></div>
+      <div id="labelPills"></div>
+      <div id="industryOverview" class="muted"></div>
       <details>
         <summary>原始返回</summary>
         <pre id="companyMetrics"></pre>
       </details>
     </div>
 
+    <div class="card watchlist">
+      <h3>观察池</h3>
+      <div id="watchlist"></div>
+    </div>
+
     <div class="grid">
       <div class="card">
         <h3 id="peerMeta">多公司横向对比</h3>
-        <input id="compareCodes" style="width:420px" placeholder="如 600519.SH,000858.SZ,601318.SH" />
-        <button onclick="compareCompanies()">手动对比</button>
+        <div class="toolbar">
+          <input id="compareCodes" style="width:420px" placeholder="如 600519.SH,000858.SZ,601318.SH" />
+          <button onclick="compareCompanies()">手动对比</button>
+          <button onclick="exportCompareCsv()">导出 CSV</button>
+        </div>
         <table id="compareTable">
           <thead>
             <tr>
@@ -55,6 +73,7 @@
               <th onclick="sortCompareBy('pe')">PE</th>
               <th onclick="sortCompareBy('pb')">PB</th>
               <th onclick="sortCompareBy('ps')">PS</th>
+              <th onclick="sortCompareBy('dividend_yield')">股息率</th>
               <th onclick="sortCompareBy('revenue')">营收</th>
               <th onclick="sortCompareBy('net_profit')">净利润</th>
               <th onclick="sortCompareBy('roe')">ROE</th>
@@ -68,6 +87,7 @@
 
       <div class="card">
         <h3>历史趋势（最近 8 个报告期）</h3>
+        <div id="trendCharts" class="mini-grid"></div>
         <table id="trendTable">
           <thead>
             <tr>
