@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from app.services.data_provider import DataProvider
 
@@ -17,6 +18,10 @@ app.add_middleware(
 )
 
 
+class CompareRequest(BaseModel):
+    codes: list[str]
+
+
 @app.get("/api/search")
 def api_search(q: str = Query(default="", description="股票代码或名称关键字")):
     return {"items": provider.search(q)}
@@ -30,6 +35,12 @@ def api_company(code: str):
 @app.get("/api/compare")
 def api_compare(codes: str = Query(..., description="逗号分隔，如 600519.SH,000858.SZ")):
     parsed = [c.strip() for c in codes.split(",") if c.strip()]
+    return {"items": provider.compare(parsed)}
+
+
+@app.post("/api/compare")
+def api_compare_post(payload: CompareRequest):
+    parsed = [c.strip() for c in payload.codes if c and c.strip()]
     return {"items": provider.compare(parsed)}
 
 

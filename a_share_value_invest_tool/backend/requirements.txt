@@ -1,4 +1,6 @@
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
-tushare==1.4.18
 pandas==2.2.2
+akshare>=1.17.0
+efinance>=0.5.5
+baostock>=0.8.9
