@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from fastapi import FastAPI, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.services.data_provider import DataProvider
+
+app = FastAPI(title="A Share Value Invest Tool API", version="0.1.0")
+provider = DataProvider()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/search")
+def api_search(q: str = Query(default="", description="股票代码或名称关键字")):
+    return {"items": provider.search(q)}
+
+
+@app.get("/api/company/{code}")
+def api_company(code: str):
+    return provider.company(code)
+
+
+@app.get("/api/compare")
+def api_compare(codes: str = Query(..., description="逗号分隔，如 600519.SH,000858.SZ")):
+    parsed = [c.strip() for c in codes.split(",") if c.strip()]
+    return {"items": provider.compare(parsed)}
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}

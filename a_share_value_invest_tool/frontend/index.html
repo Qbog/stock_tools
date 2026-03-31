@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A股价投分析工具</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 20px; }
+      input, button { padding: 8px; margin-right: 8px; }
+      table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+      th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+      th { background: #f5f5f5; }
+      .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>A股价投分析工具</h1>
+
+    <div class="card">
+      <h3>股票输入/搜索</h3>
+      <input id="searchInput" placeholder="输入代码或名称，如 贵州茅台 / 600519" />
+      <button onclick="searchStock()">搜索</button>
+      <ul id="searchResult"></ul>
+    </div>
+
+    <div class="card">
+      <h3>单公司核心指标</h3>
+      <input id="companyCode" placeholder="如 600519.SH" />
+      <button onclick="loadCompany()">查询公司</button>
+      <pre id="companyMetrics"></pre>
+    </div>
+
+    <div class="card">
+      <h3>多公司横向对比</h3>
+      <input id="compareCodes" placeholder="如 600519.SH,000858.SZ,601318.SH" />
+      <button onclick="compareCompanies()">对比</button>
+      <table id="compareTable">
+        <thead>
+          <tr>
+            <th>代码</th><th>名称</th><th>PE</th><th>PB</th><th>PS</th><th>股息率</th><th>总市值</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
