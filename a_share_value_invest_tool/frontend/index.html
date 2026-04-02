@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A股价投分析工具</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 20px; background: #fafafa; }
+      input, button, select { padding: 8px; margin-right: 8px; margin-top: 4px; }
+      table { border-collapse: collapse; width: 100%; margin-top: 12px; background: #fff; }
+      th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 12px; vertical-align: top; }
+      th { background: #f5f5f5; position: sticky; top: 0; cursor: pointer; }
+      .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-top: 12px; background: #fff; }
+      ul { padding-left: 20px; }
+      pre { white-space: pre-wrap; word-break: break-word; }
+      .summary div { margin: 6px 0; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .pill { display: inline-block; padding: 4px 8px; border-radius: 999px; background: #eef3ff; margin-right: 6px; margin-top: 6px; font-size: 12px; }
+      .toolbar { margin-top: 8px; }
+      .mini-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+      .chartbox { border: 1px solid #eee; border-radius: 8px; padding: 8px; background: #fff; }
+      .watchlist button { margin: 4px 6px 0 0; }
+      .muted { color: #666; font-size: 13px; }
+      .filter-grid { display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 8px; margin-top: 8px; }
+      .pair { display: flex; align-items: center; gap: 6px; }
+      .pair input { width: 82px; margin-right: 0; }
+      .metric-cards { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 8px; margin-top: 10px; }
+      .metric-card { border: 1px solid #ececec; border-radius: 8px; padding: 8px; background: #fff; }
+      .metric-title { font-size: 12px; color: #666; }
+      .metric-value { font-size: 16px; font-weight: 700; margin-top: 4px; }
+      .metric-sub { font-size: 12px; color: #888; margin-top: 4px; }
+      .warn-box { margin-top: 8px; background: #fff2f2; border: 1px solid #f0c2c2; padding: 8px; border-radius: 6px; color: #9d2b2b; }
+      .ok-box { margin-top: 8px; background: #f2fff5; border: 1px solid #b6e5c2; padding: 8px; border-radius: 6px; color: #216e39; }
+      .warn-text { color: #9d2b2b; }
+      .ok-text { color: #216e39; }
+      #priceTrendChart { margin-top: 8px; border: 1px solid #eee; border-radius: 8px; padding: 8px; background: #fff; }
+      .active-btn { background: #2f80ed; color: #fff; border-color: #2f80ed; }
+    </style>
+  </head>
+  <body>
+    <h1>A股价投分析工具</h1>
+
+    <div class="card">
+      <h3>股票输入 / 搜索</h3>
+      <input id="searchInput" placeholder="输入代码、名称或行业，如 贵州茅台 / 600519 / 白酒" style="width: 360px" />
+      <button onclick="searchStock()">搜索</button>
+      <ul id="searchResult"></ul>
+    </div>
+
+    <div class="card">
+      <h3>个股总览（单屏）</h3>
+      <input id="companyCode" placeholder="如 600519.SH" />
+      <button onclick="loadCompany()">查询公司</button>
+      <button onclick="loadPeers()">加载同类公司</button>
+      <button onclick="loadTrend()">加载财务趋势</button>
+      <button onclick="loadIndustryOverview()">刷新行业位置</button>
+      <button onclick="addToWatchlist()">加入观察池</button>
+
+      <div id="companySummary" class="summary"></div>
+      <div id="companyDataQuality" class="muted"></div>
+      <div id="labelPills"></div>
+      <div id="keyMetricCards" class="metric-cards"></div>
+      <div id="missingAlert" class="muted"></div>
+
+      <div class="card" style="margin-top:10px;">
+        <h4>价格表现（前复权日线）</h4>
+        <div class="toolbar">
+          <button id="priceBtn1y" onclick="loadPriceHistory('1y')">最近1年</button>
+          <button id="priceBtn3y" onclick="loadPriceHistory('3y')">最近3年</button>
+          <button id="priceBtn5y" onclick="loadPriceHistory('5y')">最近5年</button>
+        </div>
+        <div id="pricePerformanceMeta" class="muted"></div>
+        <div id="priceTrendChart"></div>
+      </div>
+
+      <div class="card" style="margin-top:10px;">
+        <h4>结构分析（资产 / 负债与权益）</h4>
+        <div class="toolbar">
+          <input id="structureReportDate" placeholder="报告期(可空，如 2024-12-31)" style="width:220px" />
+          <button onclick="loadStructureAnalysis()">加载结构分析</button>
+          <button onclick="exportStructureCsv()">导出结构CSV</button>
+        </div>
+        <div id="structureMeta" class="muted"></div>
+        <div class="grid">
+          <div>
+            <h5>资产结构</h5>
+            <table id="structureAssetTable">
+              <thead><tr><th>科目</th><th>金额</th><th>占比</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div>
+            <h5>负债与权益结构</h5>
+            <table id="structureLiabTable">
+              <thead><tr><th>科目</th><th>金额</th><th>占比</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="industryOverview" class="muted" style="margin-top:8px;"></div>
+
+      <details>
+        <summary>原始返回</summary>
+        <pre id="companyMetrics"></pre>
+      </details>
+    </div>
+
+    <div class="card watchlist">
+      <h3>观察池</h3>
+      <div id="watchlist"></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3 id="peerMeta">多公司横向对比</h3>
+        <div class="toolbar">
+          <input id="compareCodes" style="width: 420px" placeholder="如 600519.SH,000858.SZ,601318.SH" />
+          <button onclick="compareCompanies()">手动对比</button>
+          <button onclick="exportCompareCsv()">导出 CSV</button>
+        </div>
+        <table id="compareTable">
+          <thead>
+            <tr>
+              <th onclick="sortCompareBy('code')">代码</th>
+              <th onclick="sortCompareBy('name')">名称</th>
+              <th onclick="sortCompareBy('industry')">行业</th>
+              <th onclick="sortCompareBy('price')">最新价</th>
+              <th onclick="sortCompareBy('pe')">PE</th>
+              <th onclick="sortCompareBy('pb')">PB</th>
+              <th onclick="sortCompareBy('ps')">PS</th>
+              <th onclick="sortCompareBy('dividend_yield')">股息率</th>
+              <th onclick="sortCompareBy('revenue')">营收</th>
+              <th onclick="sortCompareBy('net_profit')">净利润</th>
+              <th onclick="sortCompareBy('roe')">ROE</th>
+              <th onclick="sortCompareBy('gross_margin')">毛利率</th>
+              <th onclick="sortCompareBy('debt_ratio')">资产负债率</th>
+              <th onclick="sortCompareBy('revenue_yoy')">营收增速</th>
+              <th onclick="sortCompareBy('profit_yoy')">净利增速</th>
+              <th>报价日期</th>
+              <th>财报日期</th>
+              <th>数据源</th>
+              <th>缺失提示</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>财务趋势（最近 8 个报告期）</h3>
+        <div id="trendCharts" class="mini-grid"></div>
+        <table id="trendTable">
+          <thead>
+            <tr>
+              <th>报告期</th>
+              <th>营收</th>
+              <th>净利润</th>
+              <th>ROE</th>
+              <th>毛利率</th>
+              <th>资产负债率</th>
+              <th>每股经营现金流</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>选股筛选器（组合条件）</h3>
+      <div class="toolbar">
+        <select id="screenerIndustry"></select>
+        <label>扫描上限 <input id="screenerSampleLimit" type="number" value="80" style="width: 90px" /></label>
+        <label>返回上限 <input id="screenerResultLimit" type="number" value="50" style="width: 90px" /></label>
+        <select id="screenerSortBy">
+          <option value="pe">PE</option>
+          <option value="pb">PB</option>
+          <option value="roe">ROE</option>
+          <option value="gross_margin">毛利率</option>
+          <option value="debt_ratio">资产负债率</option>
+          <option value="revenue_yoy">营收增速</option>
+          <option value="profit_yoy">净利增速</option>
+          <option value="revenue">营收规模</option>
+          <option value="net_profit">净利润规模</option>
+        </select>
+        <select id="screenerSortDir">
+          <option value="asc">升序</option>
+          <option value="desc">降序</option>
+        </select>
+        <button onclick="runScreener()">执行筛选</button>
+      </div>
+      <div class="filter-grid">
+        <div class="pair">PE <input id="scrPeMin" placeholder="最小" /><input id="scrPeMax" placeholder="最大" /></div>
+        <div class="pair">PB <input id="scrPbMin" placeholder="最小" /><input id="scrPbMax" placeholder="最大" /></div>
+        <div class="pair">ROE% <input id="scrRoeMin" placeholder="最小" /><input id="scrRoeMax" placeholder="最大" /></div>
+        <div class="pair">毛利率% <input id="scrGrossMarginMin" placeholder="最小" /><input id="scrGrossMarginMax" placeholder="最大" /></div>
+        <div class="pair">资产负债率% <input id="scrDebtRatioMin" placeholder="最小" /><input id="scrDebtRatioMax" placeholder="最大" /></div>
+        <div class="pair">营收增速% <input id="scrRevenueYoyMin" placeholder="最小" /><input id="scrRevenueYoyMax" placeholder="最大" /></div>
+        <div class="pair">净利增速% <input id="scrProfitYoyMin" placeholder="最小" /><input id="scrProfitYoyMax" placeholder="最大" /></div>
+      </div>
+      <div id="screenerMeta" class="muted">可按多个指标组合筛选</div>
+      <table id="screenerTable">
+        <thead>
+          <tr>
+            <th>代码</th>
+            <th>名称</th>
+            <th>行业</th>
+            <th>PE</th>
+            <th>PB</th>
+            <th>ROE</th>
+            <th>毛利率</th>
+            <th>资产负债率</th>
+            <th>营收增速</th>
+            <th>净利增速</th>
+            <th>报价日期</th>
+            <th>财报日期</th>
+            <th>数据源</th>
+            <th>缺失提示</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>行业排名看板</h3>
+      <div class="toolbar">
+        <select id="boardIndustry"></select>
+        <label>扫描上限 <input id="boardSampleLimit" type="number" value="120" style="width: 90px" /></label>
+        <label>返回上限 <input id="boardResultLimit" type="number" value="50" style="width: 90px" /></label>
+        <select id="boardSortBy">
+          <option value="roe">ROE</option>
+          <option value="gross_margin">毛利率</option>
+          <option value="debt_ratio">资产负债率</option>
+          <option value="pe">PE</option>
+          <option value="pb">PB</option>
+          <option value="revenue_yoy">营收增速</option>
+          <option value="profit_yoy">净利增速</option>
+          <option value="revenue">营收规模</option>
+          <option value="net_profit">净利润规模</option>
+        </select>
+        <select id="boardSortDir">
+          <option value="desc">降序</option>
+          <option value="asc">升序</option>
+        </select>
+        <button onclick="loadIndustryBoard()">加载看板</button>
+      </div>
+      <div id="industryBoardMeta" class="muted">选择行业后可按多个指标切换排序</div>
+      <table id="industryBoardTable">
+        <thead>
+          <tr>
+            <th>排名</th>
+            <th>代码</th>
+            <th>名称</th>
+            <th>最新价</th>
+            <th>PE</th>
+            <th>PB</th>
+            <th>ROE</th>
+            <th>毛利率</th>
+            <th>资产负债率</th>
+            <th>营收增速</th>
+            <th>净利增速</th>
+            <th>报价日期</th>
+            <th>财报日期</th>
+            <th>数据源</th>
+            <th>缺失提示</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>模板化分析入口（合并分析 / 多维矩阵）</h3>
+      <div class="toolbar">
+        <select id="analysisTemplateSelect"></select>
+        <label>期数 <input id="analysisTemplateLimit" type="number" value="8" style="width: 80px" /></label>
+        <button onclick="loadTemplateAnalysis()">加载模板分析</button>
+        <button onclick="exportTemplateAnalysisCsv()">导出矩阵CSV</button>
+      </div>
+      <div id="analysisTemplateMeta" class="muted">先查询公司，再执行模板分析</div>
+      <table id="analysisTemplateTable">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
